@@ -14,6 +14,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import com.teleonome.framework.exception.ServletProcessingException;
+import com.teleonome.framework.utils.OrganStop;
 import com.teleonome.framework.utils.Utils;
 import com.teleonome.webapp.servlet.ProcessingFormHandler;
 
@@ -21,7 +22,9 @@ import com.teleonome.webapp.servlet.ProcessingFormHandler;
  * The Organs section of the Diagnostics page (added 2026-11-05): the status files the Cerebellum and the Hippocampus
  * write next to the denome every few seconds (CerebellumStatus.json: timestamp and pid; HippocampusStatus.json: also
  * its memory words). Read-only.
- * -> {"Now": millis, "Cerebellum": {...} or null, "Hippocampus": {...} or null}
+ * -> {"Now": millis, "Cerebellum": {...} or null, "Hippocampus": {...} or null, "Hypothalamus": {...},
+ *     "Organs": {"Heart"|"Cerebellum"|"Hippocampus": {"Running": bool, "Installed": bool, "Stopped Until": millis (when a
+ *     person stopped it, see OrganStop)}}}
  */
 public class GetOrganStatusProcessingHandler extends ProcessingFormHandler {
 
@@ -35,6 +38,7 @@ public class GetOrganStatusProcessingHandler extends ProcessingFormHandler {
 		answer.put("Cerebellum", read("CerebellumStatus.json"));
 		answer.put("Hippocampus", read("HippocampusStatus.json"));
 		answer.put("Hypothalamus", hypothalamus());
+		answer.put("Organs", organs());
 		response.setContentType("application/json;charset=UTF-8");
 		PrintWriter out = response.getWriter();
 		out.print(answer.toString());
@@ -63,6 +67,21 @@ public class GetOrganStatusProcessingHandler extends ProcessingFormHandler {
 			h.put("Stopped Until", ((JSONObject) stop).getLong("Until"));
 		}
 		return h;
+	}
+
+	// Stop/Start of the other organs (2026-11-22): whether each runs, and whether a person stopped it
+	private JSONObject organs() {
+		String dir = Utils.getLocalDirectory();
+		JSONObject all = new JSONObject();
+		for (String organ : OrganStop.ORGANS) {
+			JSONObject o = new JSONObject();
+			o.put("Running", OrganStop.isRunning(organ));
+			o.put("Installed", new File(dir + OrganStop.startScript(organ)).isFile());
+			JSONObject stop = OrganStop.readStop(dir, organ);
+			if (stop != null) o.put("Stopped Until", stop.getLong("Until"));
+			all.put(organ, o);
+		}
+		return all;
 	}
 
 	private Object read(String name) {

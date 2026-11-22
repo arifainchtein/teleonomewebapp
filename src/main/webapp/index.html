@@ -1786,6 +1786,8 @@ the css for the little box on the top right f external data
 					try { sessionStorage.setItem("commandCode", JSON.stringify({code: passwd, at: Date.now()})); } catch(e) {}
 					return passwd;
 				}
+				// for the organs' Stop buttons (templates/DiagnosticsBar.js, 2026-11-22)
+				window.askCommandCode = askCommandCode;
 
 				function whiteListRequest(formName, deviceName, deviceMacAddress, passwd){
 					return $.ajax({

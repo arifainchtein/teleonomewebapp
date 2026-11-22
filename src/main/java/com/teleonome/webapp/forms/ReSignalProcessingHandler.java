@@ -128,6 +128,22 @@ public class ReSignalProcessingHandler extends ProcessingFormHandler {
 					logger.warn("maintenance token not added: " + e.getMessage());
 				}
 			}
+		}else if(action.equals(TeleonomeConstants.COMMAND_STOP_ORGAN)){
+			// Stop Heart / Cerebellum / Hippocampus (Diagnostics page, 2026-11-22): the Hypothalamus checks the code,
+			// writes <Organ>Stopped.info (so the Medula leaves it stopped) and kills it. Start: OrganStart form.
+			String organ = request.getParameter("Organ");
+			if(!com.teleonome.framework.utils.OrganStop.isOrgan(organ)) {
+				response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+				response.getWriter().print("Unknown organ " + organ);
+				return;
+			}
+			command = TeleonomeConstants.COMMAND_STOP_ORGAN;
+			try {
+				payload = new JSONObject().put(TeleonomeConstants.STOP_ORGAN_NAME, organ)
+						.put(TeleonomeConstants.MAINTENANCE_MINUTES, TeleonomeConstants.MAINTENANCE_DEFAULT_MINUTES).toString();
+			} catch (JSONException e) {
+				logger.warn("organ not added: " + e.getMessage());
+			}
 		}else{
 		}
 

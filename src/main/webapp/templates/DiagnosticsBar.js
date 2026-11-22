@@ -8,6 +8,9 @@
 //            their views are drawn here; the Hippocampus view is the Organs panel's (hippocampusViewBodyHTML(),
 //            RenderingEngine.js: Telepathons Registry/Temporary List + Data), kept alive across the pulse redraws;
 //            the Cerebellum view is the Organs panel's too (cerebellumViewHTML(): one pill per task)
+//            each of their views has Stop <organ> / Start <organ> in its title (2026-11-22, like Stop Hypothalamus:
+//            the StopOrgan command, the Hypothalamus checks the code, writes <Organ>Stopped.info and kills it, the
+//            Medula leaves it stopped for 2 hours at most; Start is the OrganStart form)
 //   below    #DiagnosticsWorkArea: empty until a button is pressed; the same button again hides it
 // Leaves 5 divs open: renderPageByPointer closes them.
 //
@@ -63,7 +66,9 @@ class DiagnosticsBar extends DiagnosticsInfo {
 function dsHM(ms) { var d = new Date(ms); return ("0" + d.getHours()).slice(-2) + ":" + ("0" + d.getMinutes()).slice(-2); }
 
 function dsOrganState(name) {
-	if (name === "Heart") return ["", "running"];
+	var org = dsOrganStatus && dsOrganStatus.Organs && dsOrganStatus.Organs[name];
+	if (org && org["Stopped Until"]) return ["warn", org.Running ? "stopping" : "stopped until " + dsHM(org["Stopped Until"])];
+	if (name === "Heart") return org && !org.Running ? ["bad", "not running"] : ["", "running"];
 	if (name === "Hypothalamus") {
 		var hy = dsOrganStatus && dsOrganStatus.Hypothalamus;
 		if (!hy) return ["bad", dsOrganStatus ? "no status" : "…"];
@@ -95,8 +100,71 @@ function dsOrganRefresh() {
 			if (dsDiagCurrent === "Cerebellum") { $("#DiagnosticsWorkArea").html(DS_ORGAN_VIEWS.Cerebellum()); dsCerebellumRestoreTab(); }
 			if (dsDiagCurrent === "Hippocampus") $("#dg-hippo-head").html(dsHippocampusHeadHTML());
 			if (dsDiagCurrent === "Hypothalamus") $("#DiagnosticsWorkArea").html(DS_ORGAN_VIEWS.Hypothalamus());
+			if (dsDiagCurrent === "Heart") $("#dg-heart-dot").attr("class", "dg-dot " + dsOrganState("Heart")[0]);
+			$(".dg-organ-ctl").each(function () { $(this).replaceWith(dsOrganCtlHTML(this.getAttribute("data-organ"))); });
+			// while one is stopping or starting, look again every few seconds
+			clearTimeout(dsOrganTimer);
+			var busy = false;
+			for (var k in dsOrganBusy) {
+				var o = data.Organs && data.Organs[k];
+				if (o && dsOrganBusy[k].what === "stop" && o["Stopped Until"] && !o.Running) delete dsOrganBusy[k];
+				else if (o && dsOrganBusy[k].what === "start" && o.Running) delete dsOrganBusy[k];
+				else if (Date.now() > dsOrganBusy[k].until) delete dsOrganBusy[k];
+				else busy = true;
+			}
+			if (busy) dsOrganTimer = setTimeout(dsOrganRefresh, 3000);
 		} });
 }
+
+// ---- Stop / Start of the Heart, Cerebellum and Hippocampus (2026-11-22) ----
+var dsOrganBusy = {}, dsOrganTimer = null;
+var DS_ORGAN_STOP_WARNING = {
+	Heart: "While the Heart is stopped this page gets no live updates, and the organs cannot send each other messages.",
+	Cerebellum: "While the Cerebellum is stopped nothing is analysed and no emergencies are published.",
+	Hippocampus: "While the Hippocampus is stopped the Telepathon charts get no data from memory."
+};
+
+function dsOrganCtlHTML(name) {
+	var org = dsOrganStatus && dsOrganStatus.Organs && dsOrganStatus.Organs[name], busy = dsOrganBusy[name], b;
+	var hy = dsOrganStatus && dsOrganStatus.Hypothalamus;
+	if (!org || org.Installed === false) b = '';
+	else if (busy && busy.what === "start") b = '<button class="btn btn-xs btn-default disabled"><i class="glyphicon glyphicon-hourglass"></i> Starting…</button>';
+	else if (busy || (org["Stopped Until"] && org.Running)) b = '<button class="btn btn-xs btn-warning disabled"><i class="glyphicon glyphicon-hourglass"></i> Stopping…</button>';
+	else if (org["Stopped Until"]) b = '<button class="btn btn-xs btn-success dg-organ-start" data-organ="' + name + '"><i class="glyphicon glyphicon-play"></i> Start ' + name + '</button>';
+	else if (!org.Running) b = '<button class="btn btn-xs btn-success dg-organ-start" data-organ="' + name + '" title="Not running: the Medula will also start it within 5 minutes"><i class="glyphicon glyphicon-play"></i> Start ' + name + '</button>';
+	else if (!(hy && hy.Running)) b = '<button class="btn btn-xs btn-warning disabled" title="The Hypothalamus checks the code: it must be running to stop an organ"><i class="glyphicon glyphicon-stop"></i> Stop ' + name + '</button>';
+	else b = '<button class="btn btn-xs btn-warning dg-organ-stop" data-organ="' + name + '" title="Stops the ' + name + ' and keeps the Medula from restarting it, for 2 hours at most"><i class="glyphicon glyphicon-stop"></i> Stop ' + name + '</button>';
+	return '<span class="dg-organ-ctl" data-organ="' + name + '"> ' + b + '</span>';
+}
+
+$(document).on("click", ".dg-organ-stop", function (e) {
+	e.preventDefault();
+	var name = this.getAttribute("data-organ");
+	if (!confirm("Stop the " + name + "? It stays stopped (the Medula leaves it alone) until you press Start " + name + ", or for 2 hours at most.\n\n" + (DS_ORGAN_STOP_WARNING[name] || ""))) return false;
+	var passwd = askCommandCode();
+	if (passwd === null) return false;
+	// a wrong code never writes the stop file: "Stopping…" gives up after 3 minutes
+	dsOrganBusy[name] = { what: "stop", until: Date.now() + 180000 };
+	$(".dg-organ-ctl[data-organ='" + name + "']").replaceWith(dsOrganCtlHTML(name));
+	$.ajax({ type: "GET", url: "/TeleonomeServlet", data: { formName: "ReSignal", action: "StopOrgan", Organ: name, CommandCode: passwd } })
+		.done(function () { dsOrganRefresh(); })
+		.fail(function (x) { delete dsOrganBusy[name]; alert("Stop request failed: " + x.status); dsOrganRefresh(); });
+	return false;
+});
+
+$(document).on("click", ".dg-organ-start", function (e) {
+	e.preventDefault();
+	var name = this.getAttribute("data-organ");
+	if (!confirm("Start the " + name + "?")) return false;
+	$.ajax({ type: "POST", url: "/TeleonomeServlet", dataType: "json", data: { formName: "OrganStart", Organ: name } })
+		.done(function (r) {
+			if (r.error) { alert(r.error); return; }
+			dsOrganBusy[name] = { what: "start", until: Date.now() + 120000 };
+			dsOrganRefresh();
+		})
+		.fail(function (x) { alert("Start request failed: " + x.status); });
+	return false;
+});
 
 // a button: draw its view, or hide it if it was already open (index.html's handlers draw the diagnostic views;
 // they are bound later, so the hiding waits for them)
@@ -135,7 +203,7 @@ var DS_ORGAN_VIEWS = {
 	Cerebellum: function () {
 		var e = dsEsc, s = dsOrganStatus && dsOrganStatus.Cerebellum, st = dsOrganState("Cerebellum");
 		var h = '<h4><span class="dg-dot ' + st[0] + '"></span>Cerebellum <small>analyses the data and reports what it finds'
-			+ (s ? ' · pid ' + e(s.cerebellumPid) + ' · ' + st[1] : ' · no status file') + '</small></h4>';
+			+ (s ? ' · pid ' + e(s.cerebellumPid) + ' · ' + st[1] : ' · no status file') + '</small>' + dsOrganCtlHTML("Cerebellum") + '</h4>';
 		$("#cerebellumModal").remove();	// same pane ids as this view
 		return h + '<div id="dg-cereb-view">' + (typeof cerebellumViewHTML === "function" ? cerebellumViewHTML() : "") + '</div>';
 	},
@@ -144,8 +212,8 @@ var DS_ORGAN_VIEWS = {
 		return '<div id="dg-hippo-head">' + dsHippocampusHeadHTML() + '</div><div id="dg-hippo-body"></div>';
 	},
 	Heart: function () {
-		return '<h4><span class="dg-dot"></span>Heart <small>the messages this page has received from the organs</small>'
-			+ ' <button class="btn btn-xs btn-default" onclick="heartLogDownload();return false;">Download</button></h4>'
+		return '<h4><span id="dg-heart-dot" class="dg-dot ' + dsOrganState("Heart")[0] + '"></span>Heart <small>the messages this page has received from the organs</small>'
+			+ dsOrganCtlHTML("Heart") + ' <button class="btn btn-xs btn-default" onclick="heartLogDownload();return false;">Download</button></h4>'
 			+ '<select id="heart-log-filter" class="form-control input-sm" onchange="heartLogApplyFilter()" style="max-width:320px;margin-bottom:6px"><option value="">Show all</option></select>'
 			+ '<div id="heart-log-view" class="dg-heartlog"></div><div id="heart-stats-view" style="padding-top:8px"></div>';
 	}
@@ -170,7 +238,7 @@ function dsHippocampusHeadHTML() {
 	var e = dsEsc, s = dsOrganStatus && dsOrganStatus.Hippocampus, st = dsOrganState("Hippocampus"), w = {};
 	((s && s.DeneWords) || []).forEach(function (x) { w[x.Name] = x.Value; });
 	return '<h4><span class="dg-dot ' + st[0] + '"></span>Hippocampus <small>keeps recent Telepathon data in memory, for the charts'
-		+ (s ? ' · ' + e(w.Status) + ' · pid ' + e(s.hippocampusPid) + ' · ' + st[1] : ' · no status file') + '</small></h4>';
+		+ (s ? ' · ' + e(w.Status) + ' · pid ' + e(s.hippocampusPid) + ' · ' + st[1] : ' · no status file') + '</small>' + dsOrganCtlHTML("Hippocampus") + '</h4>';
 }
 
 function dsHippocampusViewReady(fresh) {
