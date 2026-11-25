@@ -25,35 +25,65 @@ DeviceViewsHost.logoUrl = function(deviceType) {
 
 // History from the Hippocampus: one Hippocampus_Request, answered on this browser's response channel and
 // handed back by displayHippocampusResponse through deviceViewsTakeHistoryResponse. Answers carry the
-// telepathon and dene word but not the range, so requests for the same pair are answered in order.
-var deviceViewsPendingHistory = {};
-var DEVICE_VIEWS_HISTORY_TIMEOUT_MS = 30000;
+// telepathon and dene word but not the range.
+//
+// One request at a time (2026-11-26). The Hippocampus answers in order, and a 7-day request can take 15 s of
+// Postgres backfill, so when they were all sent at once (the water network asks for 4 meters × 7 days) the
+// later ones ran out of time before the Hippocampus reached them, their answers were thrown away, and the
+// water network waited for them forever. Now the timeout starts when the request is sent. When it runs out,
+// the caller's optional onFail runs (the water network asks again). An answer arriving after that is dropped.
+var deviceViewsHistoryQueue = [];
+var deviceViewsHistoryActive = null;
+var deviceViewsHistoryLate = [];   // [{key, at}] requests given up on, whose answers may still come
+var DEVICE_VIEWS_HISTORY_TIMEOUT_MS = 60000;
+var DEVICE_VIEWS_HISTORY_LATE_MS = 300000;   // after this, a late answer is not expected any more
 
-DeviceViewsHost.fetchHistory = function(req, callback) {
+DeviceViewsHost.fetchHistory = function(req, callback, onFail) {
 	var nucleus = req.nucleus || NUCLEI_TELEPATHONS;
-	var identity = "@" + teleonomeName + ":" + nucleus + ":" + req.telepathon + ":" + req.dene + ":" + req.deneWord;
-	var key = req.telepathon + ":" + req.deneWord;
-	(deviceViewsPendingHistory[key] = deviceViewsPendingHistory[key] || []).push({
+	deviceViewsHistoryQueue.push({
+		key: req.telepathon + ":" + req.deneWord,
+		identity: "@" + teleonomeName + ":" + nucleus + ":" + req.telepathon + ":" + req.dene + ":" + req.deneWord,
+		range: req.range,
 		callback: callback,
-		expires: Date.now() + DEVICE_VIEWS_HISTORY_TIMEOUT_MS
+		onFail: onFail
 	});
-	var message = new Paho.MQTT.Message(JSON.stringify({ "Identity": identity, "Range": req.range, "RequestId": browserId }));
-	message.destinationName = "Hippocampus_Request";
-	message.qos = 1;
-	console.log("Requesting memory for: " + identity);
-	mqtt.send(message);
+	deviceViewsHistoryNext();
 };
 
-// True when the answer belonged to a deviceviews request (and was handed to it).
+function deviceViewsHistoryNext() {
+	if (deviceViewsHistoryActive || !deviceViewsHistoryQueue.length) return;
+	var r = deviceViewsHistoryActive = deviceViewsHistoryQueue.shift();
+	try {
+		var message = new Paho.MQTT.Message(JSON.stringify({ "Identity": r.identity, "Range": r.range, "RequestId": browserId }));
+		message.destinationName = "Hippocampus_Request";
+		message.qos = 1;
+		console.log("Requesting memory for: " + r.identity);
+		mqtt.send(message);
+	} catch (e) {
+		console.log("Could not request memory for " + r.identity + ": " + e);   // not connected: fails at the timeout
+	}
+	r.timer = setTimeout(function() {
+		if (deviceViewsHistoryActive !== r) return;
+		console.log("No answer from the Hippocampus for " + r.identity + " (range " + r.range + ")");
+		deviceViewsHistoryActive = null;
+		deviceViewsHistoryLate.push({key: r.key, at: Date.now()});
+		if (r.onFail) r.onFail();
+		deviceViewsHistoryNext();
+	}, DEVICE_VIEWS_HISTORY_TIMEOUT_MS);
+}
+
+// True when the answer belonged to a deviceviews request (and was handed to it, or dropped as late).
 function deviceViewsTakeHistoryResponse(telepathonName, deneWordName, data) {
-	var key = telepathonName + ":" + deneWordName;
-	var queue = deviceViewsPendingHistory[key];
-	if (!queue) return false;
-	var now = Date.now();
-	while (queue.length && queue[0].expires < now) queue.shift();
-	var pending = queue.shift();
-	if (!queue.length) delete deviceViewsPendingHistory[key];
-	if (!pending) return false;
-	pending.callback(data);
+	var key = telepathonName + ":" + deneWordName, now = Date.now();
+	deviceViewsHistoryLate = deviceViewsHistoryLate.filter(function(x) { return now - x.at < DEVICE_VIEWS_HISTORY_LATE_MS; });
+	// the Hippocampus answers in order, so a late answer for this key comes before the one being waited for
+	for (var i = 0; i < deviceViewsHistoryLate.length; i++) {
+		if (deviceViewsHistoryLate[i].key === key) { deviceViewsHistoryLate.splice(i, 1); return true; }
+	}
+	var r = deviceViewsHistoryActive;
+	if (!r || r.key !== key) return false;
+	clearTimeout(r.timer);
+	deviceViewsHistoryActive = null;
+	try { r.callback(data); } finally { deviceViewsHistoryNext(); }
 	return true;
 }
