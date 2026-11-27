@@ -138,10 +138,13 @@ public class MaintenanceProcessingHandler extends ProcessingFormHandler {
 				} catch (Exception e) {
 					one.put("Description", "not a valid sperm: " + e.getMessage());
 				}
+				String applied = appliedOn(dir, f);
+				if (applied != null) one.put("Applied", applied);
 				sperms.put(one);
 			}
 		}
 		s.put("Sperms", sperms);
+		s.put("History", fertilizationHistory(dir));
 		File last = lastBackup(dir, stop.optLong("Stopped At", 0));
 		s.put("Can Undo", last != null);
 		return s;
@@ -208,6 +211,79 @@ public class MaintenanceProcessingHandler extends ProcessingFormHandler {
 			}
 		}
 		Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+	}
+
+	/**
+	 * When this sperm was last fertilized into this Teleonome ("yyyyMMdd_HHmmss"), or null (2026-11-27, so the
+	 * Fertilizer can tell applied sperms from new ones). Two records: a fertilize from this page leaves a copy of the
+	 * sperm in Sperm_Fert/&lt;time&gt;/ (undo deletes that folder, so an undone one counts as not applied), and the
+	 * command-line Fertilizer leaves avocado/Teleonome.before-&lt;Name&gt;.&lt;time&gt;.denome. A sperm file that has changed
+	 * since its Sperm_Fert copy counts as not applied: it is a new version.
+	 */
+	private static String appliedOn(String dir, File sperm) {
+		String latest = null;
+		File[] backups = new File(dir + BACKUP_FOLDER).listFiles(File::isDirectory);
+		for (File d : backups == null ? new File[0] : backups) {
+			File copy = new File(d, sperm.getName());
+			try {
+				if (copy.isFile() && FileUtils.contentEquals(copy, sperm) && (latest == null || d.getName().compareTo(latest) > 0)) latest = d.getName();
+			} catch (IOException e) {
+				// unreadable copy: not counted
+			}
+		}
+		String base = sperm.getName().substring(0, sperm.getName().length() - ".sperm".length());
+		String prefix = "Teleonome.before-" + base + ".";
+		File[] befores = new File(dir + SPERM_FOLDER).listFiles((d, n) -> n.startsWith(prefix) && n.endsWith(".denome"));
+		for (File b : befores == null ? new File[0] : befores) {
+			String stamp = b.getName().substring(prefix.length(), b.getName().length() - ".denome".length());
+			if (stamp.matches("\\d{8}_\\d{6}") && (latest == null || stamp.compareTo(latest) > 0)) latest = stamp;
+		}
+		return latest;
+	}
+
+	private static final java.util.regex.Pattern BEFORE_BACKUP = java.util.regex.Pattern.compile("^Teleonome\\.before-(.+)\\.(\\d{8}_\\d{6})\\.denome$");
+
+	/**
+	 * Every sperm fertilized into this Teleonome that left a record here, newest first (2026-11-27): the Fertilizer's
+	 * "Fertilization history". Each: Sperm, Date (yyyyMMdd_HHmmss), Source ("Fertilizer page" = Sperm_Fert/&lt;time&gt;/,
+	 * undone ones are gone with their folder; "Command line" = avocado/Teleonome.before-&lt;Name&gt;.&lt;time&gt;.denome),
+	 * Description when the sperm can still be read. The Denome itself keeps no record, so a fertilization made somewhere
+	 * else (another machine, before these records existed) does not show.
+	 */
+	private static JSONArray fertilizationHistory(String dir) {
+		java.util.List<JSONObject> list = new java.util.ArrayList<>();
+		File[] backups = new File(dir + BACKUP_FOLDER).listFiles(File::isDirectory);
+		for (File d : backups == null ? new File[0] : backups) {
+			if (!d.getName().matches("\\d{8}_\\d{6}")) continue;
+			File[] sperms = d.listFiles((x, n) -> n.endsWith(".sperm"));
+			for (File sp : sperms == null ? new File[0] : sperms) {
+				list.add(historyEntry(sp.getName(), d.getName(), "Fertilizer page", sp));
+			}
+		}
+		File[] befores = new File(dir + SPERM_FOLDER).listFiles((d, n) -> BEFORE_BACKUP.matcher(n).matches());
+		for (File b : befores == null ? new File[0] : befores) {
+			java.util.regex.Matcher m = BEFORE_BACKUP.matcher(b.getName());
+			if (!m.matches()) continue;
+			String name = m.group(1) + ".sperm";
+			list.add(historyEntry(name, m.group(2), "Command line", new File(dir + SPERM_FOLDER + name)));
+		}
+		list.sort((x, y) -> y.optString("Date").compareTo(x.optString("Date")));
+		JSONArray out = new JSONArray();
+		for (JSONObject o : list) out.put(o);
+		return out;
+	}
+
+	private static JSONObject historyEntry(String sperm, String date, String source, File spermFile) {
+		JSONObject o = new JSONObject().put("Sperm", sperm).put("Date", date).put("Source", source);
+		try {
+			if (spermFile.isFile()) {
+				JSONObject purpose = new JSONObject(FileUtils.readFileToString(spermFile, StandardCharsets.UTF_8)).getJSONObject("Sperm").getJSONObject("Purpose");
+				o.put("Description", purpose.optString("Description", ""));
+			}
+		} catch (Exception e) {
+			// unreadable: listed without a description
+		}
+		return o;
 	}
 
 	// the newest backup made since the stop began
