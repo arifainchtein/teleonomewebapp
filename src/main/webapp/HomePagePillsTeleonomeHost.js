@@ -479,16 +479,49 @@ function dsFieldRecordsAreas() {
 	}).sort();
 }
 
+// The frame lives on document.body, never inside dsPillsNode: every home-page redraw re-appends dsPillsNode, and a
+// browser reloads an iframe from its src each time it is re-attached - which threw the reader from a plant's page
+// (clicked inside the frame) back to the area page mid-read. dsFieldRecordsSlot in the panel holds the place, and
+// dsFieldRecordsSync keeps the frame laid over it (and hidden whenever the slot is hidden or not on the page).
+var dsFieldRecordsHolder = null, dsFieldRecordsLast = "";
+
+function dsFieldRecordsFrame() {
+	if (!dsFieldRecordsHolder) {
+		dsFieldRecordsHolder = document.createElement("div");
+		dsFieldRecordsHolder.style.cssText = "position:absolute;display:none;z-index:10";
+		dsFieldRecordsHolder.innerHTML = '<iframe id="dsFieldRecordsFrame" title="Field Records" style="width:100%;height:100%;border:0;border-radius:8px;display:block"></iframe>';
+		document.body.appendChild(dsFieldRecordsHolder);
+		window.addEventListener("resize", dsFieldRecordsSync);
+		setInterval(dsFieldRecordsSync, 300);   // follows the slot when the page above it changes height
+	}
+	return document.getElementById("dsFieldRecordsFrame");
+}
+
+function dsFieldRecordsSync() {
+	if (!dsFieldRecordsHolder) return;
+	var slot = document.getElementById("dsFieldRecordsSlot"), place = "none";
+	if (slot && document.body.contains(slot) && slot.offsetParent !== null) {
+		var r = slot.getBoundingClientRect(), p = (dsFieldRecordsHolder.offsetParent || document.body).getBoundingClientRect();
+		place = (r.top - p.top) + "|" + (r.left - p.left) + "|" + r.width + "|" + r.height;
+	}
+	if (place === dsFieldRecordsLast) return;
+	dsFieldRecordsLast = place;
+	if (place === "none") { dsFieldRecordsHolder.style.display = "none"; return; }
+	var v = place.split("|"), s = dsFieldRecordsHolder.style;
+	s.top = v[0] + "px"; s.left = v[1] + "px"; s.width = v[2] + "px"; s.height = v[3] + "px"; s.display = "block";
+}
+
 function dsFieldRecordsPill(id, name, path) {
 	return {id: id, name: name,
 		available: function() { return dsFieldRecordsBase() !== null; },
 		show: function() {
 			var box = document.getElementById("dsFieldRecordsBox"); box.hidden = false;
-			var frame = document.getElementById("dsFieldRecordsFrame"), src = dsFieldRecordsUrl(path);
+			var frame = dsFieldRecordsFrame(), src = dsFieldRecordsUrl(path);
 			if (frame.getAttribute("src") !== src) frame.setAttribute("src", src);
 			document.getElementById("dsFieldRecordsOpen").href = src;
+			dsFieldRecordsSync();
 		},
-		hide: function() { var box = document.getElementById("dsFieldRecordsBox"); if (box) box.hidden = true; }
+		hide: function() { var box = document.getElementById("dsFieldRecordsBox"); if (box) box.hidden = true; dsFieldRecordsSync(); }
 	};
 }
 
@@ -520,7 +553,7 @@ function homePagePillsReady() {
 		dsPillsNode = document.createElement("div");
 		dsPillsNode.innerHTML = '<ul id="dsPills"></ul>'
 			+ '<div id="dsMapBox" hidden><div id="dsTelepathonMap" style="height:420px;border-radius:8px"></div><p id="dsMapUnplaced" class="text-muted" style="margin:6px 0 0"></p></div>'
-			+ '<div id="dsFieldRecordsBox" hidden><iframe id="dsFieldRecordsFrame" title="Field Records" style="width:100%;height:75vh;border:0;border-radius:8px"></iframe>'
+			+ '<div id="dsFieldRecordsBox" hidden><div id="dsFieldRecordsSlot" style="height:75vh"></div>'
 			+ '<p class="text-muted" style="margin:6px 0 0"><a id="dsFieldRecordsOpen" target="_blank" rel="noopener">Open in its own tab</a></p></div>'
 			+ '<div id="dsTabView" hidden></div><div id="dsTabEditor" hidden></div>';
 		holder.appendChild(dsPillsNode);
