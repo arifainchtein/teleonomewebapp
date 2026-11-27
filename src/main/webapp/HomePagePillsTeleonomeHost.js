@@ -455,7 +455,7 @@ function dsDrawMap() {
 //   Purpose:Field Records                 "Field Records Receiver" (Record Host, Listen Port) + plants/beds in no area
 //   Purpose:Field Records <Area>          one per area (Orangerie, Greenhouse, Potager): "Area" + its plants and beds
 //   Human Interface:Home Page Pills:Field Records    optional; Visible false hides all these pills
-// Pills: "Arrivals" (visits waiting to be filed), one per area, and "+ Area". Each shows the receiver's own page
+// Pills: "Arrivals" (visits waiting to be filed), one per area, "+ Area", and "Analysis" (paste the Claude API key). Each shows the receiver's own page
 // (FieldRecordPages, served by the Hypothalamus on Listen Port, on this same Pi) in a frame; changes made there go
 // with the 6-digit code and are carried out at the next Async Cycle.
 
@@ -500,6 +500,7 @@ function dsFieldRecordsPills() {
 		pills.push(dsFieldRecordsPill("fr-area-" + area, area, "area/" + encodeURIComponent(area) + "/"));
 	});
 	pills.push(dsFieldRecordsPill("fr-new-area", "+ Area", "new-area"));
+	pills.push(dsFieldRecordsPill("fr-analysis", "Analysis", "analysis"));   // Claude's API key, model, on/off
 	return pills;
 }
 
