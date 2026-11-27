@@ -1,5 +1,6 @@
 // Home Page Pills (2026-11-19): the Teleonome's side of deviceviews-tabs.js, so Annabelle's Home page shows the same
 // pills as devices.digitalstables.com: Map, Weather, then the pages a person makes, then "+ New tab".
+// 2026-11-27: also Field Records, once the Field Packet Receiver has a record (see "field records" below).
 //
 // Everything comes from the Denome (sperm HumanInterfacePages, Avocado hud/HumanInterfacePages.hud):
 //   Human Interface:Home Page:Home Page Pills Panel  style "Home Page Pills", points at the chain below
@@ -450,6 +451,58 @@ function dsDrawMap() {
 	}, 0);
 }
 
+// ---- field records (2026-11-27, framework FieldPacketReceiverMicroController) ----
+//   Purpose:Field Records                 "Field Records Receiver" (Record Host, Listen Port) + plants/beds in no area
+//   Purpose:Field Records <Area>          one per area (Orangerie, Greenhouse, Potager): "Area" + its plants and beds
+//   Human Interface:Home Page Pills:Field Records    optional; Visible false hides all these pills
+// Pills: "Arrivals" (visits waiting to be filed), one per area, and "+ Area". Each shows the receiver's own page
+// (FieldRecordPages, served by the Hypothalamus on Listen Port, on this same Pi) in a frame; changes made there go
+// with the 6-digit code and are carried out at the next Async Cycle.
+
+function dsNucleusChains(nucleusName) {
+	var nuclei = (denomeJSONObject && denomeJSONObject.Nuclei) || [];
+	var n = nuclei.filter(function(x) { return x.Name === nucleusName; })[0];
+	return (n && n.DeneChains) || [];
+}
+
+function dsFieldRecordsBase() { return dsPurposeChains().filter(function(c) { return c.Name === "Field Records"; })[0] || null; }
+
+function dsFieldRecordsUrl(path) {
+	var receiver = dsDene(dsFieldRecordsBase(), "Field Records Receiver");
+	var port = dsWord(receiver, "Listen Port") || 8095;
+	return location.protocol + "//" + location.hostname + ":" + port + "/fieldrecords/" + (path || "");
+}
+
+function dsFieldRecordsAreas() {
+	return dsPurposeChains().filter(function(c) { return c.Name.indexOf("Field Records ") === 0; }).map(function(c) {
+		return dsWord(dsDene(c, "Area"), "Area Name") || c.Name.substring("Field Records ".length);
+	}).sort();
+}
+
+function dsFieldRecordsPill(id, name, path) {
+	return {id: id, name: name,
+		available: function() { return dsFieldRecordsBase() !== null; },
+		show: function() {
+			var box = document.getElementById("dsFieldRecordsBox"); box.hidden = false;
+			var frame = document.getElementById("dsFieldRecordsFrame"), src = dsFieldRecordsUrl(path);
+			if (frame.getAttribute("src") !== src) frame.setAttribute("src", src);
+			document.getElementById("dsFieldRecordsOpen").href = src;
+		},
+		hide: function() { var box = document.getElementById("dsFieldRecordsBox"); if (box) box.hidden = true; }
+	};
+}
+
+function dsFieldRecordsPills() {
+	var d = dsDene(dsPillsChain, "Field Records");
+	if ((d && dsWord(d, "Visible") === false) || !dsFieldRecordsBase()) return [];
+	var pills = [dsFieldRecordsPill("fr-arrivals", "Arrivals", "arrivals/")];
+	dsFieldRecordsAreas().forEach(function(area) {
+		pills.push(dsFieldRecordsPill("fr-area-" + area, area, "area/" + encodeURIComponent(area) + "/"));
+	});
+	pills.push(dsFieldRecordsPill("fr-new-area", "+ Area", "new-area"));
+	return pills;
+}
+
 // ---- the panel ----
 
 // RenderingEngine.js calls this for a panel of style "Home Page Pills": an empty holder; the kept node goes in after.
@@ -466,6 +519,8 @@ function homePagePillsReady() {
 		dsPillsNode = document.createElement("div");
 		dsPillsNode.innerHTML = '<ul id="dsPills"></ul>'
 			+ '<div id="dsMapBox" hidden><div id="dsTelepathonMap" style="height:420px;border-radius:8px"></div><p id="dsMapUnplaced" class="text-muted" style="margin:6px 0 0"></p></div>'
+			+ '<div id="dsFieldRecordsBox" hidden><iframe id="dsFieldRecordsFrame" title="Field Records" style="width:100%;height:75vh;border:0;border-radius:8px"></iframe>'
+			+ '<p class="text-muted" style="margin:6px 0 0"><a id="dsFieldRecordsOpen" target="_blank" rel="noopener">Open in its own tab</a></p></div>'
 			+ '<div id="dsTabView" hidden></div><div id="dsTabEditor" hidden></div>';
 		holder.appendChild(dsPillsNode);
 		var s = dsPillSettings();
@@ -474,7 +529,7 @@ function homePagePillsReady() {
 			view: document.getElementById("dsTabView"),
 			editor: document.getElementById("dsTabEditor"),
 			telepathons: dsPillTelepathons,
-			builtIn: dsMapPill(),
+			builtIn: dsMapPill().concat(dsFieldRecordsPills()),
 			tabs: dsReadPillTabs(),
 			canEdit: s.allowNew,
 			needsCode: true,
