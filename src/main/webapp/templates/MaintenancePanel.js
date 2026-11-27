@@ -32,16 +32,48 @@ function dsMaintRefresh() {
 	dsMaintCall("status").done(function (s) {
 		dsMaintStatus = s;
 		if (dsMaintStarting && s["Hypothalamus Running"]) dsMaintStarting = false;   // it is back
-		if (s.Stopped) dsMaintStoppingUntil = 0;
+		if (s.Stopped) { dsMaintStoppingUntil = 0; dsMaintKillPulseId = null; }
+		// gave up waiting (3 minutes) without the stop file: the code was most likely wrong, don't keep reusing it
+		if (dsMaintStoppingUntil && Date.now() >= dsMaintStoppingUntil) dsMaintStopRejected(false);
 		dsMaintDrawButtons();
 		var stopping = s.Stopped && s.Mine && s["Hypothalamus Running"];
 		if (stopping || dsMaintStarting || Date.now() < dsMaintStoppingUntil) dsMaintTimer = setTimeout(dsMaintRefresh, 3000);
+		if (!s.Stopped && dsMaintKillPulseId && Date.now() < dsMaintStoppingUntil) dsMaintCheckKillPulse();
 	});
 }
-var dsMaintStarting = false, dsMaintStoppingUntil = 0;
+var dsMaintStarting = false, dsMaintStoppingUntil = 0, dsMaintKillPulseId = null;
 // index.html's Stop handler, once the request is queued: show "Stopping…" until the file appears (3 minutes at most:
-// a wrong code never writes it)
-function dsMaintStopRequested() { dsMaintStoppingUntil = Date.now() + 180000; dsMaintRefresh(); }
+// a wrong code never writes it). killPulseId: the queued KillPulse command, watched for a rejected code.
+function dsMaintStopRequested(killPulseId) {
+	dsMaintStoppingUntil = Date.now() + 180000;
+	dsMaintKillPulseId = killPulseId || null;
+	dsMaintRefresh();
+}
+
+// The Hypothalamus marks a KillPulse with a wrong code "Failure-Invalid Code" in the command requests but doesn't tell
+// the page (2026-11-27): look it up, and on a rejection forget the remembered code (index.html askCommandCode keeps it
+// 14 minutes) so the next Stop asks for a new one instead of resending the bad one.
+function dsMaintCheckKillPulse() {
+	var id = dsMaintKillPulseId;
+	$.ajax({type: "GET", url: "/TeleonomeServlet", dataType: "json",
+		// internal too: a browser on the Pi itself sends from 127.0.0.1, which counts as internal
+		data: {formName: "GetAllCommandRequests", IncludeClient: "Yes", IncludeInternal: "Yes", offset: 0, limit: 50}})
+		.done(function (info) {
+			if (id !== dsMaintKillPulseId) return;
+			$.each((info && info.Values) || [], function (i, c) {
+				if (c.id == id && c.Status == COMMAND_REQUEST_INVALID_CODE) { dsMaintStopRejected(true); return false; }
+			});
+		});
+}
+function dsMaintStopRejected(sure) {
+	dsMaintStoppingUntil = 0;
+	dsMaintKillPulseId = null;
+	clearTimeout(dsMaintTimer);
+	if (typeof forgetCommandCode === "function") forgetCommandCode();
+	dsMaintDrawButtons();
+	alert(sure ? "Invalid Code: the Hypothalamus was not stopped. Press Stop Hypothalamus again to enter a new code."
+		: "The Hypothalamus did not stop (the code was probably wrong). Press Stop Hypothalamus again to enter a new code.");
+}
 
 function dsMaintDrawButtons() {
 	var s = dsMaintStatus || {}, box = $("#DSMaintenance");
