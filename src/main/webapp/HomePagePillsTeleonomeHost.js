@@ -455,8 +455,8 @@ function dsDrawMap() {
 //   Purpose:Field Records                 "Field Records Receiver" (Record Host, Listen Port) + plants/beds in no area
 //   Purpose:Field Records <Area>          one per area (Orangerie, Greenhouse, Potager): "Area" + its plants and beds
 //   Human Interface:Home Page Pills:Field Records    optional; Visible false hides all these pills
-// Pills: "Arrivals" (visits waiting to be filed), one per area, "Inputs" (fertilizers and the like, 2026-12-03 - one
-// pill, like Weather), "+ Area", and "Analysis" (paste the Claude API key). Each shows the receiver's own page
+// Pills: "Arrivals (n)" (visits waiting to be filed; only when there are some), one per area, "Inputs" (fertilizers and the like, 2026-12-03 - one
+// pill, like Weather), "+ Area", and a cog for the Analysis settings (paste the Claude API key). Each shows the receiver's own page
 // (FieldRecordPages, served by the Hypothalamus on Listen Port, on this same Pi) in a frame; changes made there go
 // with the 6-digit code and are carried out at the next Async Cycle.
 
@@ -526,16 +526,39 @@ function dsFieldRecordsPill(id, name, path) {
 	};
 }
 
+// Arrivals (2026-12-03): shown only while visits wait to be filed, as "Arrivals (n)". The count comes from the
+// receiver's subjects.json (it allows other origins), asked now and every minute; the pill list is redrawn when it changes.
+var dsArrivalsCount = 0, dsArrivalsPill = null, dsArrivalsTimer = null;
+
+function dsArrivalsCheck() {
+	if (!dsArrivalsPill) return;
+	fetch(dsFieldRecordsUrl("subjects.json"), {cache: "no-store"}).then(function(r) { return r.json(); }).then(function(j) {
+		var n = Number(j.Arrivals) || 0;
+		if (n === dsArrivalsCount) return;
+		dsArrivalsCount = n;
+		dsArrivalsPill.name = "Arrivals (" + n + ")";
+		if (dsPillsTabs) dsPillsTabs.refresh();
+	}).catch(function() { /* the receiver is not answering: leave the pill as it is */ });
+}
+
 function dsFieldRecordsPills() {
 	var d = dsDene(dsPillsChain, "Field Records");
 	if ((d && dsWord(d, "Visible") === false) || !dsFieldRecordsBase()) return [];
-	var pills = [dsFieldRecordsPill("fr-arrivals", "Arrivals", "arrivals/")];
+	dsArrivalsPill = dsFieldRecordsPill("fr-arrivals", "Arrivals", "arrivals/");
+	var base = dsArrivalsPill.available;
+	dsArrivalsPill.available = function() { return base() && dsArrivalsCount > 0; };
+	if (!dsArrivalsTimer) { dsArrivalsTimer = setInterval(dsArrivalsCheck, 60000); setTimeout(dsArrivalsCheck, 0); }
+	var pills = [dsArrivalsPill];
 	dsFieldRecordsAreas().forEach(function(area) {
 		pills.push(dsFieldRecordsPill("fr-area-" + area, area, "area/" + encodeURIComponent(area) + "/"));
 	});
 	pills.push(dsFieldRecordsPill("fr-inputs", "Inputs", "inputs/"));   // fertilizers and the like (2026-12-03)
-	pills.push(dsFieldRecordsPill("fr-new-area", "+ Area", "new-area"));
-	pills.push(dsFieldRecordsPill("fr-analysis", "Analysis", "analysis"));   // Claude's API key, model, on/off
+	var newArea = dsFieldRecordsPill("fr-new-area", "+ Area", "new-area");
+	newArea.creator = true;   // drawn with "+ New tab" and "+ Water network", at the right, in blue
+	pills.push(newArea);
+	var analysis = dsFieldRecordsPill("fr-analysis", "Analysis settings", "analysis");   // Claude's API key, model, on/off
+	analysis.settings = true;   // a cog at the far right, not a pill: it configures, it is not something to look at
+	pills.push(analysis);
 	return pills;
 }
 
