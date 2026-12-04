@@ -2432,6 +2432,8 @@ function renderPageByPointer(pagePointer, locationId){
 	// not any other locationId this function might be called with (e.g. modals), so it doesn't
 	// affect scroll behavior anywhere that isn't the main page.
 	var restoreScrollY = (locationId === "EntryPoint") ? window.pageYOffset : null;
+	// a different page than last time = the person opened it (not a pulse redraw): DiagnosticsBar opens Asynchronous then
+	if(locationId === "EntryPoint"){ window.dsPageJustOpened = window.dsShownPagePointer !== pagePointer; window.dsShownPagePointer = pagePointer; }
 	if(typeof dsPendingCharts !== "undefined") dsPendingCharts = [];
 	var pageDeneChain = humanInterfaceDeneChainIndex.get(pagePointer);
 	console.log("renderPageByPointer pagePointer=" + pagePointer + " pageDeneChain=" +pageDeneChain);

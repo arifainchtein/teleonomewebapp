@@ -11,7 +11,7 @@
 //            each of their views has Stop <organ> / Start <organ> in its title (2026-11-22, like Stop Hypothalamus:
 //            the StopOrgan command, the Hypothalamus checks the code, writes <Organ>Stopped.info and kills it, the
 //            Medula leaves it stopped for 2 hours at most; Start is the OrganStart form)
-//   below    #DiagnosticsWorkArea: empty until a button is pressed; the same button again hides it
+//   below    #DiagnosticsWorkArea: Asynchronous when the page is opened (2026-12-04); the same button again hides it
 // Leaves 5 divs open: renderPageByPointer closes them.
 //
 var dsDiagCurrent = null;
@@ -36,6 +36,10 @@ var DS_ORGANS = [
 class DiagnosticsBar extends DiagnosticsInfo {
 
 	process() {
+		// opening the Diagnostics page shows the Asynchronous Cycle log straight away (2026-12-04, Ari); pulse redraws
+		// keep whatever is open (RenderingEngine.renderPageByPointer sets dsPageJustOpened)
+		if (window.dsPageJustOpened && dsDiagCurrent !== "Fertilizer") dsDiagCurrent = "Asynchronous";
+		window.dsPageJustOpened = false;
 		dsOrganRefresh();
 		var h = '<div class="col-lg-12"><div class="ds-block dg-block">';
 		h += '<div class="dg-bar"><div class="dg-group">' + DS_DIAG_BUTTONS.map(function (b) {

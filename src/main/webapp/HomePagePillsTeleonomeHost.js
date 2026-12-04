@@ -456,7 +456,8 @@ function dsDrawMap() {
 //   Purpose:Field Records <Area>          one per area (Orangerie, Greenhouse, Potager): "Area" + its plants and beds
 //   Human Interface:Home Page Pills:Field Records    optional; Visible false hides all these pills
 // Pills: "Arrivals (n)" (visits waiting to be filed; only when there are some), one per area, "Inputs" (fertilizers and the like, 2026-12-03 - one
-// pill, like Weather), "+ Area", and a cog for the Analysis settings (paste the Claude API key). Each shows the receiver's own page
+// pill, like Weather), "+ Area", and a cog for Claude's Analysis (Request Log, Configuration: the Claude API key).
+// While Claude works, an AI banner shows under the pills (dsAiCheck). Each shows the receiver's own page
 // (FieldRecordPages, served by the Hypothalamus on Listen Port, on this same Pi) in a frame; changes made there go
 // with the 6-digit code and are carried out at the next Async Cycle.
 
@@ -556,10 +557,41 @@ function dsFieldRecordsPills() {
 	var newArea = dsFieldRecordsPill("fr-new-area", "+ Area", "new-area");
 	newArea.creator = true;   // drawn with "+ New tab" and "+ Water network", at the right, in blue
 	pills.push(newArea);
-	var analysis = dsFieldRecordsPill("fr-analysis", "Analysis settings", "analysis");   // Claude's API key, model, on/off
-	analysis.settings = true;   // a cog at the far right, not a pill: it configures, it is not something to look at
+	// a cog at the far right, not a pill: Claude's Analysis pages - Request Log first, then Configuration (key, model, on/off)
+	var analysis = dsFieldRecordsPill("fr-analysis", "Analysis", "analysis/log");
+	analysis.settings = true;
 	pills.push(analysis);
+	if (!dsAiTimer) { dsAiTimer = setInterval(dsAiCheck, 10000); setTimeout(dsAiCheck, 0); }
 	return pills;
+}
+
+// AI banner (2026-12-04): under the pills, above what they show, only while Claude is working - analysing a visit or
+// reading an input's label (the receiver's ai.json, AiActivity). Clicking it opens the cog's Request Log.
+var dsAiTimer = null;
+
+function dsAiCheck() {
+	var b = document.getElementById("dsAiBanner");
+	if (!b || !dsFieldRecordsBase()) return;
+	fetch(dsFieldRecordsUrl("ai.json"), {cache: "no-store"}).then(function(r) { return r.json(); }).then(function(j) {
+		var work = (j && j.Active && j.Work) || [];
+		if (!work.length) { b.hidden = true; b.innerHTML = ""; return; }
+		var now = j.Now || Date.now();
+		b.innerHTML = '<span class="ds-ai-dot"></span><b>Claude is working</b> ' + work.map(function(w) {
+			var min = Math.max(0, Math.round((now - w.Since) / 60000));
+			return (w.Kind === "Input" ? "reading " : "analysing ") + dsAiEsc(w.What) + ' <span class="ds-ai-min">(' + (min < 1 ? "just started" : min + " min") + ')</span>';
+		}).join(" &middot; ") + ' <span class="ds-ai-link">Request Log &rsaquo;</span>';
+		b.hidden = false;
+	}).catch(function() { b.hidden = true; });
+}
+
+function dsAiEsc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function(c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
+
+function dsAiOpenLog() {
+	var cog = document.querySelector("#dsPills .dvt-cog");
+	if (cog && cog.getAttribute("aria-pressed") !== "true") cog.click();
+	var frame = document.getElementById("dsFieldRecordsFrame"), src = dsFieldRecordsUrl("analysis/log");
+	if (frame && frame.getAttribute("src") !== src) frame.setAttribute("src", src);
+	setTimeout(function() { if (frame) frame.setAttribute("src", src); }, 0);
 }
 
 // ---- the panel ----
@@ -577,6 +609,12 @@ function homePagePillsReady() {
 	if (!dsPillsNode) {
 		dsPillsNode = document.createElement("div");
 		dsPillsNode.innerHTML = '<ul id="dsPills"></ul>'
+			+ '<style>#dsAiBanner{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 10px;padding:8px 12px;border-radius:8px;'
+			+ 'background:#f1ecfa;border:1px solid #d9cdf1;color:#46366f;font-size:14px;cursor:pointer}#dsAiBanner[hidden]{display:none}'
+			+ '#dsAiBanner .ds-ai-min{color:#7a6b9c}#dsAiBanner .ds-ai-link{margin-left:auto;text-decoration:underline}'
+			+ '.ds-ai-dot{width:9px;height:9px;border-radius:50%;background:#7c5cc4;animation:dsAiPulse 1.4s ease-in-out infinite}'
+			+ '@keyframes dsAiPulse{0%,100%{opacity:.35}50%{opacity:1}}</style>'
+			+ '<div id="dsAiBanner" hidden role="status" onclick="dsAiOpenLog()" title="Open the Request Log"></div>'
 			+ '<div id="dsMapBox" hidden><div id="dsTelepathonMap" style="height:420px;border-radius:8px"></div><p id="dsMapUnplaced" class="text-muted" style="margin:6px 0 0"></p></div>'
 			+ '<div id="dsFieldRecordsBox" hidden><div id="dsFieldRecordsSlot" style="height:75vh"></div>'
 			+ '<p class="text-muted" style="margin:6px 0 0"><a id="dsFieldRecordsOpen" target="_blank" rel="noopener">Open in its own tab</a></p></div>'
