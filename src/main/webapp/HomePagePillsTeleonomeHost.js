@@ -456,7 +456,11 @@ function dsDrawMap() {
 //   Purpose:Field Records <Area>          one per area (Orangerie, Greenhouse, Potager): "Area" + its plants and beds
 //   Human Interface:Home Page Pills:Field Records    optional; Visible false hides all these pills
 // Pills: "Arrivals (n)" (visits waiting to be filed; only when there are some), one per area, "Inputs" (fertilizers and the like, 2026-12-03 - one
-// pill, like Weather), "+ Area", and a cog for Claude's Analysis (Request Log, Configuration: the Claude API key).
+// pill, like Weather), "+ Area", a clipboard for Claude's Analysis (Request Log, Configuration: the Claude API key; a
+// cog until 2026-12-18) and a cog for the Area settings (2026-12-18: irrigate / fertilize every N days, which colour
+// each area's pill green / yellow / red - the worse of the two - from subjects.json's "Area Care"). Clicking the
+// clipboard or the cog again, or "Close" under the page, goes back to the pill shown before. An area can also say
+// "irrigate when it is >= X C": on a day whose forecast reaches X, its pill is red until all of it was irrigated that day.
 // While Claude works, an AI banner shows under the pills (dsAiCheck). Each shows the receiver's own page
 // (FieldRecordPages, served by the Hypothalamus on Listen Port, on this same Pi) in a frame; changes made there go
 // with the 6-digit code and are carried out at the next Async Cycle.
@@ -513,11 +517,12 @@ function dsFieldRecordsSync() {
 	s.top = v[0] + "px"; s.left = v[1] + "px"; s.width = v[2] + "px"; s.height = v[3] + "px"; s.display = "block";
 }
 
-function dsFieldRecordsPill(id, name, path) {
-	return {id: id, name: name,
+function dsFieldRecordsPill(id, name, path, settings) {
+	return {id: id, name: name, settings: !!settings,
 		available: function() { return dsFieldRecordsBase() !== null; },
 		show: function() {
 			var box = document.getElementById("dsFieldRecordsBox"); box.hidden = false;
+			document.getElementById("dsFieldRecordsClose").hidden = !settings;
 			var frame = dsFieldRecordsFrame(), src = dsFieldRecordsUrl(path);
 			if (frame.getAttribute("src") !== src) frame.setAttribute("src", src);
 			document.getElementById("dsFieldRecordsOpen").href = src;
@@ -530,13 +535,16 @@ function dsFieldRecordsPill(id, name, path) {
 // Arrivals (2026-12-03): shown only while visits wait to be filed, as "Arrivals (n)". The count comes from the
 // receiver's subjects.json (it allows other origins), asked now and every minute; the pill list is redrawn when it changes.
 var dsArrivalsCount = 0, dsArrivalsPill = null, dsArrivalsTimer = null;
+// each area's care colour (2026-12-18, FieldSubjects.areaCare on the receiver), from the same subjects.json
+var dsAreaCare = {}, dsAreaCareText = "{}";
 
 function dsArrivalsCheck() {
 	if (!dsArrivalsPill) return;
 	fetch(dsFieldRecordsUrl("subjects.json"), {cache: "no-store"}).then(function(r) { return r.json(); }).then(function(j) {
-		var n = Number(j.Arrivals) || 0;
-		if (n === dsArrivalsCount) return;
+		var n = Number(j.Arrivals) || 0, care = JSON.stringify(j["Area Care"] || {});
+		if (n === dsArrivalsCount && care === dsAreaCareText) return;
 		dsArrivalsCount = n;
+		dsAreaCare = j["Area Care"] || {}; dsAreaCareText = care;
 		dsArrivalsPill.name = "Arrivals (" + n + ")";
 		if (dsPillsTabs) dsPillsTabs.refresh();
 	}).catch(function() { /* the receiver is not answering: leave the pill as it is */ });
@@ -551,18 +559,36 @@ function dsFieldRecordsPills() {
 	if (!dsArrivalsTimer) { dsArrivalsTimer = setInterval(dsArrivalsCheck, 60000); setTimeout(dsArrivalsCheck, 0); }
 	var pills = [dsArrivalsPill];
 	dsFieldRecordsAreas().forEach(function(area) {
-		pills.push(dsFieldRecordsPill("fr-area-" + area, area, "area/" + encodeURIComponent(area) + "/"));
+		var p = dsFieldRecordsPill("fr-area-" + area, area, "area/" + encodeURIComponent(area) + "/");
+		p.status = function() { return (dsAreaCare[area] || {}).Status || ""; };
+		p.statusTitle = function() { return dsAreaCareTitle(dsAreaCare[area]); };
+		pills.push(p);
 	});
 	pills.push(dsFieldRecordsPill("fr-inputs", "Inputs", "inputs/"));   // fertilizers and the like (2026-12-03)
 	var newArea = dsFieldRecordsPill("fr-new-area", "+ Area", "new-area");
 	newArea.creator = true;   // drawn with "+ New tab" and "+ Water network", at the right, in blue
 	pills.push(newArea);
-	// a cog at the far right, not a pill: Claude's Analysis pages - Request Log first, then Configuration (key, model, on/off)
-	var analysis = dsFieldRecordsPill("fr-analysis", "Analysis", "analysis/log");
-	analysis.settings = true;
+	// at the far right, not pills: a clipboard for Claude's Analysis pages - Request Log first, then Configuration (key,
+	// model, on/off) - and a cog for the Area settings (2026-12-18)
+	var analysis = dsFieldRecordsPill("fr-analysis", "Analysis: what Claude read of the field records", "analysis/log", true);
+	analysis.icon = DS_CLIPBOARD_SVG;
 	pills.push(analysis);
+	pills.push(dsFieldRecordsPill("fr-area-settings", "Area settings: how often each area is irrigated and fertilized", "settings/", true));
 	if (!dsAiTimer) { dsAiTimer = setInterval(dsAiCheck, 10000); setTimeout(dsAiCheck, 0); }
 	return pills;
+}
+
+var DS_CLIPBOARD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+	+ '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><rect x="9" y="2.5" width="6" height="3" rx="1"/><path d="M8.5 10h7M8.5 13.5h7M8.5 17h4"/></svg>';
+
+// "Irrigated 4 days ago (every 3) · Fertilized 2 days ago (every 14)" for an area pill's tooltip
+function dsAreaCareTitle(c) {
+	if (!c) return "";
+	return [["Irrigated", "Irrigate Every Days"], ["Fertilized", "Fertilize Every Days"]].filter(function(k) { return c[k[0]]; }).map(function(k) {
+		var d = c[k[0]].Days, when = d === null || d === undefined ? "never" : d === 0 ? "today" : d === 1 ? "1 day ago" : d + " days ago";
+		return k[0] + " " + when + (c[k[0]].Never ? " (" + c[k[0]].Never + " never)" : "") + " - every " + c[k[1]];
+	}).concat(c["Hot Day"] ? ["Hot day, " + c["Hot Day"].Max + " °C forecast: " + (c["Hot Day"]["Not Today"] ? c["Hot Day"]["Not Today"] + " not irrigated today" : "all irrigated today")] : [])
+	.join(" · ");
 }
 
 // AI banner (2026-12-04): under the pills, above what they show, only while Claude is working - analysing a visit or
@@ -587,7 +613,7 @@ function dsAiCheck() {
 function dsAiEsc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function(c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); }
 
 function dsAiOpenLog() {
-	var cog = document.querySelector("#dsPills .dvt-cog");
+	var cog = document.querySelector('#dsPills .dvt-cog[data-pill="fr-analysis"]');
 	if (cog && cog.getAttribute("aria-pressed") !== "true") cog.click();
 	var frame = document.getElementById("dsFieldRecordsFrame"), src = dsFieldRecordsUrl("analysis/log");
 	if (frame && frame.getAttribute("src") !== src) frame.setAttribute("src", src);
@@ -617,7 +643,8 @@ function homePagePillsReady() {
 			+ '<div id="dsAiBanner" hidden role="status" onclick="dsAiOpenLog()" title="Open the Request Log"></div>'
 			+ '<div id="dsMapBox" hidden><div id="dsTelepathonMap" style="height:420px;border-radius:8px"></div><p id="dsMapUnplaced" class="text-muted" style="margin:6px 0 0"></p></div>'
 			+ '<div id="dsFieldRecordsBox" hidden><div id="dsFieldRecordsSlot" style="height:75vh"></div>'
-			+ '<p class="text-muted" style="margin:6px 0 0"><a id="dsFieldRecordsOpen" target="_blank" rel="noopener">Open in its own tab</a></p></div>'
+			+ '<p class="text-muted" style="margin:6px 0 0"><a id="dsFieldRecordsOpen" target="_blank" rel="noopener">Open in its own tab</a>'
+			+ '<a id="dsFieldRecordsClose" href="#" hidden style="margin-left:18px" onclick="if(dsPillsTabs&&dsPillsTabs.closeSettings)dsPillsTabs.closeSettings();return false">&times; Close</a></p></div>'
 			+ '<div id="dsTabView" hidden></div><div id="dsTabEditor" hidden></div>';
 		holder.appendChild(dsPillsNode);
 		var s = dsPillSettings();
