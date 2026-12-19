@@ -455,7 +455,7 @@ function dsDrawMap() {
 //   Purpose:Field Records                 "Field Records Receiver" (Record Host, Listen Port) + plants/beds in no area
 //   Purpose:Field Records <Area>          one per area (Orangerie, Greenhouse, Potager): "Area" + its plants and beds
 //   Human Interface:Home Page Pills:Field Records    optional; Visible false hides all these pills
-// Pills: "Arrivals (n)" (visits waiting to be filed; only when there are some), one per area, "Inputs" (fertilizers and the like, 2026-12-03 - one
+// Pills: "Today" (2026-12-19, right after Map: today's irrigating and fertilizing, every area), "Arrivals (n)" (visits waiting to be filed; only when there are some), one per area, "Inputs" (fertilizers and the like, 2026-12-03 - one
 // pill, like Weather), "+ Area", a clipboard for Claude's Analysis (Request Log, Configuration: the Claude API key; a
 // cog until 2026-12-18) and a cog for the Area settings (2026-12-18: irrigate / fertilize every N days, which colour
 // each area's pill green / yellow / red - the worse of the two - from subjects.json's "Area Care"). Clicking the
@@ -557,7 +557,8 @@ function dsFieldRecordsPills() {
 	var base = dsArrivalsPill.available;
 	dsArrivalsPill.available = function() { return base() && dsArrivalsCount > 0; };
 	if (!dsArrivalsTimer) { dsArrivalsTimer = setInterval(dsArrivalsCheck, 60000); setTimeout(dsArrivalsCheck, 0); }
-	var pills = [dsArrivalsPill];
+	// "Today" (2026-12-19): what is to be done today in every area (FieldRecordPages.todayPage) - first of these, so second after Map
+	var pills = [dsFieldRecordsPill("fr-today", "Today", "today/"), dsArrivalsPill];
 	dsFieldRecordsAreas().forEach(function(area) {
 		var p = dsFieldRecordsPill("fr-area-" + area, area, "area/" + encodeURIComponent(area) + "/");
 		p.status = function() { return (dsAreaCare[area] || {}).Status || ""; };
