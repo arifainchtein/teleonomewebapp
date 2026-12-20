@@ -587,9 +587,18 @@ function dsAreaCareTitle(c) {
 	if (!c) return "";
 	return [["Irrigated", "Irrigate Every Days"], ["Fertilized", "Fertilize Every Days"]].filter(function(k) { return c[k[0]]; }).map(function(k) {
 		var d = c[k[0]].Days, when = d === null || d === undefined ? "never" : d === 0 ? "today" : d === 1 ? "1 day ago" : d + " days ago";
-		return k[0] + " " + when + (c[k[0]].Never ? " (" + c[k[0]].Never + " never)" : "") + " - every " + c[k[1]];
+		// rain that counts as irrigation (2026-12-20, FieldSubjects.areaCare "Rain"): when it is what set the days
+		var rain = k[0] === "Irrigated" && c.Rain && d !== null && d !== undefined && dsDaysAgo(c.Rain.Day) === d ? " (rain, " + c.Rain.mm + " mm)" : "";
+		return k[0] + " " + when + rain + (c[k[0]].Never ? " (" + c[k[0]].Never + " never)" : "") + " - every " + c[k[1]];
 	}).concat(c["Hot Day"] ? ["Hot day, " + c["Hot Day"].Max + " °C forecast: " + (c["Hot Day"]["Not Today"] ? c["Hot Day"]["Not Today"] + " not irrigated today" : "all irrigated today")] : [])
+	.concat(c["Rain Counts"] ? ["Rain of " + c["Rain At Least mm"] + " mm or more counts as irrigation"] : [])
 	.join(" · ");
+}
+
+// whole days from "yyyy-MM-dd" to today on this computer's calendar
+function dsDaysAgo(day) {
+	var t = new Date(), a = Date.UTC(+day.substr(0, 4), +day.substr(5, 2) - 1, +day.substr(8, 2)), b = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate());
+	return Math.round((b - a) / 86400000);
 }
 
 // AI banner (2026-12-04): under the pills, above what they show, only while Claude is working - analysing a visit or
