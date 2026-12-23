@@ -2960,6 +2960,10 @@ function renderPageByPointer(pagePointer, locationId){
 		}else if(mainPanelVisualStyle===PANEL_VISUALIZATION_STYLE_POWER){
 			panelHTML += new PowerPanel().process();
 
+		}else if(mainPanelVisualStyle===PANEL_VISUALIZATION_STYLE_STATUS_TILES){
+			// tiles coloured by a status the Teleonome worked out (Chinampa's water, templates/StatusTilesPanel.js)
+			panelHTML += new StatusTilesPanel().process(deneChainPointer.split(":").pop(), panelDeneChain);
+
 		}else if(mainPanelVisualStyle===PANEL_VISUALIZATION_STYLE_MANUAL_ACTION_WITH_TIMER){
 
 		}else if(mainPanelVisualStyle===PANEL_VISUALIZATION_STYLE_MNEMOSYNE_VIEW){
@@ -3002,6 +3006,7 @@ function renderPageByPointer(pagePointer, locationId){
 	//// console.log("finished rendering page " + panelHTML);
 	$("#" + locationId).append(panelHTML);
 	if(typeof dsDrawPendingCharts === "function") dsDrawPendingCharts();
+	if(typeof refreshStatusTiles === "function") refreshStatusTiles();
 
 	//
 	// check to see if secundaryView is not empty,

@@ -1136,6 +1136,7 @@ var DENEWORD_TYPE_PANEL_DENECHAIN_POINTER="Panel DeneChain Pointer";
 var DENEWORD_TYPE_PANEL_IN_PAGE_POSITION="Panel In Page Position";
 var DENEWORD_TYPE_PANEL_IN_PANEL_POSITION="Panel In Panel Position";
 var DENEWORD_TYPE_PANEL_DATA_SOURCE_POINTER="Panel Data Source Pointer";
+var DENEWORD_TYPE_PANEL_STATUS_SOURCE_POINTER="Panel Status Source Pointer";
 var DENEWORD_TYPE_CHART_TIME_SCALE_STRING="Panel Time Scale String";
 
 var DENEWORD_TYPE_PANEL_VISUALIZATION_STYLE="Panel Visualization Style";
@@ -1257,6 +1258,8 @@ var PANEL_VISUALIZATION_STYLE_COMPACT_VALUE_CARD="Compact Value Card";
 var PANEL_VISUALIZATION_STYLE_COMPACT_LINE_CHART="Compact Line Chart";
 var PANEL_VISUALIZATION_STYLE_DEVICE_TABLE="Device Table";
 var PANEL_VISUALIZATION_STYLE_POWER="Power Panel";
+// tiles coloured by a status DeneWord (templates/StatusTilesPanel.js), 2026-12-23
+var PANEL_VISUALIZATION_STYLE_STATUS_TILES="Status Tiles Panel";
 // Cleotilde Devices page, phase 2 (2026-11-05): templates/NetworkMap.js (+ templates/DevicePresence.js under it)
 var PANEL_VISUALIZATION_STYLE_NETWORK_MAP="Network Map";
 // Human Interface Control Parameters: a dene with this name switches a Teleonome to the compact layout
